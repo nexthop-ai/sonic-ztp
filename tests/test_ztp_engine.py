@@ -20,6 +20,7 @@ import os
 import subprocess
 import time
 import shutil
+import stat
 import json
 import pytest
 import socket
@@ -192,8 +193,7 @@ class TestClass(object):
         },
         "0006-test-plugin": {
            "plugin" : {
-             "name" : "test-plugin",
-             "umask" : "177"
+             "name" : "test-plugin"
            },
            "message" : "umask-check",
            "message-file" : "/tmp/test_plugin_umask_644"
@@ -205,13 +205,24 @@ class TestClass(object):
 0004-test-plugin
 """
         self.__init_ztp_data()
+        # The plugin appends to these files, and appending keeps the mode of a file left by an
+        # earlier run, so they must not exist when the engine starts.
+        runCommand("rm -f /tmp/test_plugin_umask_600 /tmp/test_plugin_umask_644")
 
         runCommand("systemctl stop ztp")
         self.cfgSet('monitor-startup-config', False)
         self.cfgSet('restart-ztp-no-config', False)
+<<<<<<< HEAD
         self.__write_file("/tmp/ztp_input.json", content)
         self.__write_file(self.cfgGet("opt67-url"), "file:///tmp/ztp_input.json")
         runCommand(COVERAGE + ZTP_ENGINE_CMD)
+=======
+        self.__write_file(ZTP_INPUT_JSON, content)
+        self.__write_file(self.cfgGet("opt67-url"), "file://" + ZTP_INPUT_JSON)
+        # The service runs the engine with UMask=177 (debian/ztp.service). Doing the same here means
+        # 0006, which sets no umask, comes out 0644 only if the engine applies the ztp_cfg default.
+        runCommand(COVERAGE + ZTP_ENGINE_CMD, umask=0o177)
+>>>>>>> 0ca5672 (NOS-15453: [ztp] Check the file modes that the plugin umask tests produce (#317))
         runCommand(COVERAGE + ZTP_CMD + ' status -v')
         result = self.__read_file("/etc/ztp.results")
         assert(result == expected_result)
@@ -235,11 +246,10 @@ class TestClass(object):
         assert(jsonDict.get('ztp').get('0004-test-plugin').get('timestamp') != None)
         assert(jsonDict.get('ztp').get('0004-test-plugin').get('exit-code') == 0)
 
-        st = os.stat("/tmp/test_plugin_umask_600")
-        assert(0o600, oct(st.st_mode))
-
-        st = os.stat("/tmp/test_plugin_umask_644")
-        assert(0o644, oct(st.st_mode))
+        assert stat.S_IMODE(os.stat("/tmp/test_plugin_umask_600").st_mode) == 0o600
+        # 0006 sets no umask, so the engine applies the ztp_cfg default.
+        assert self.cfgGet('umask') == '022'
+        assert stat.S_IMODE(os.stat("/tmp/test_plugin_umask_644").st_mode) == 0o644
         runCommand("rm -f /tmp/test_plugin_umask_600 /tmp/test_plugin_umask_644")
 
         old_timestamp = jsonDict.get('ztp').get('timestamp')
